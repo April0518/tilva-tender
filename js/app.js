@@ -1041,6 +1041,7 @@ async function init() {
   // 演示数据（仅本地模式且无数据时，方便首次打开即有内容可看）
   if (!sb && projects.length === 0) seedDemo();
   switchView("dashboard");
+  hideBoot();
   // 处理 URL hash
   window.addEventListener("hashchange", () => {
     const h = location.hash.replace("#", "");
@@ -1048,6 +1049,14 @@ async function init() {
   });
   const h = location.hash.replace("#", "");
   if (VIEW_TITLES[h]) switchView(h);
+}
+
+/* 隐藏首屏加载提示 */
+function hideBoot() {
+  const b = document.getElementById("boot");
+  if (!b) return;
+  b.classList.add("hide");
+  setTimeout(() => { if (b && b.parentNode) b.parentNode.removeChild(b); }, 350);
 }
 
 function seedDemo() {
@@ -1064,4 +1073,11 @@ function seedDemo() {
   localStorage.setItem(LS_KEY, JSON.stringify(projects));
 }
 
-init();
+init().catch(e => {
+  console.error("初始化失败", e);
+  const m = document.getElementById("boot-msg");
+  if (m) m.textContent = "加载出错，请刷新页面重试";
+  setTimeout(hideBoot, 1500);
+});
+// 兜底：无论初始化是否成功，8 秒后都移除加载层，避免一直卡住
+setTimeout(hideBoot, 8000);
