@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tilva绿色双碳招投标管理平台</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <script>window.__errs = []; window.addEventListener('error', function(e){ window.__errs.push((e.message||'?') + ' @ ' + (e.filename||'?') + ':' + e.lineno + ':' + e.colno); });</script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- 侧边导航 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">TILVA</div>
+        <div class="brand-text">
+          <div class="brand-title">Tilva 绿色双碳</div>
+          <div class="brand-sub">招投标管理平台</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <a class="nav-item active" data-view="dashboard" href="#dashboard">
+          <span class="nav-icon">📊</span>数据看板
+        </a>
+        <a class="nav-item" data-view="board" href="#board">
+          <span class="nav-icon">🖥️</span>展板大屏
+        </a>
+        <a class="nav-item" data-view="projects" href="#projects">
+          <span class="nav-icon">🗂️</span>招投标信息库
+        </a>
+        <a class="nav-item" data-view="decision" href="#decision">
+          <span class="nav-icon">🎯</span>投标决策分析
+        </a>
+        <a class="nav-item" data-view="review" href="#review">
+          <span class="nav-icon">📋</span>中标复盘
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="sync-status" class="sync-status" title="点击配置云端多人协作">
+          <span class="sync-dot"></span><span id="sync-text">本地模式</span>
+          <span class="sync-gear">⚙</span>
+        </div>
+        <div class="ver">v1.0 · 部门内部工具</div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main">
+      <!-- 顶部栏 -->
+      <header class="topbar">
+        <div class="topbar-title" id="topbar-title">数据看板</div>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost" id="btn-export">导出 CSV</button>
+          <button class="btn btn-primary" id="btn-add">＋ 新增项目</button>
+        </div>
+      </header>
+
+      <div class="content" id="content">
+        <!-- ============ 数据看板 ============ -->
+        <section class="view" id="view-dashboard">
+          <div class="period-bar">
+            <span class="period-label">统计周期</span>
+            <div class="period-switch" id="period-switch">
+              <button class="period-btn" data-period="month">月度</button>
+              <button class="period-btn active" data-period="quarter">季度</button>
+              <button class="period-btn" data-period="year">年度</button>
+            </div>
+            <span class="period-hint" id="period-hint">按季度汇总统计</span>
+          </div>
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><h3 id="trend-title">季度新增 / 中标趋势</h3></div>
+              <div class="chart" id="chart-trend"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>项目类型分布</h3></div>
+              <div class="chart" id="chart-category"></div>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="card">
+              <div class="card-head"><h3>地区分布</h3></div>
+              <div class="chart" id="chart-region"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>投标结果分布</h3></div>
+              <div class="chart" id="chart-result"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>投标决策构成</h3></div>
+              <div class="chart" id="chart-decision"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 展板大屏 ============ -->
+        <section class="view" id="view-board" style="display:none">
+          <div class="board-wrap">
+            <div class="board-header">
+              <button class="board-exit" id="btn-board-exit" title="退出展板（Esc）">← 退出展板</button>
+              <div class="board-title">Tilva 绿色双碳 · 招投标全景展板</div>
+              <div class="board-time" id="board-time"></div>
+            </div>
+            <div class="board-kpi" id="board-kpi"></div>
+            <div class="board-charts">
+              <div class="card"><div class="card-head"><h3>近 12 个月新增与中标</h3></div><div class="chart" id="board-chart-trend"></div></div>
+              <div class="card"><div class="card-head"><h3>项目类型构成</h3></div><div class="chart" id="board-chart-category"></div></div>
+              <div class="card"><div class="card-head"><h3>地区分布</h3></div><div class="chart" id="board-chart-region"></div></div>
+            </div>
+            <div class="board-bottom">
+              <div class="card board-list-card">
+                <div class="card-head"><h3>近期开标 / 投标项目</h3></div>
+                <div id="board-list" class="board-list"></div>
+              </div>
+              <div class="card">
+                <div class="card-head"><h3>未中标原因 TOP</h3></div>
+                <div class="chart" id="board-chart-lose"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 招投标信息库 ============ -->
+        <section class="view" id="view-projects" style="display:none">
+          <div class="filter-bar">
+            <input type="text" id="f-keyword" placeholder="搜索项目名称 / 编号 / 招标单位…" />
+            <select id="f-category"><option value="">全部类型</option></select>
+            <select id="f-region"><option value="">全部地区</option></select>
+            <select id="f-status"><option value="">全部状态</option></select>
+            <select id="f-result"><option value="">全部结果</option></select>
+            <button class="btn btn-ghost" id="btn-reset-filter">重置</button>
+            <span class="filter-count" id="filter-count"></span>
+          </div>
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table" id="projects-table">
+                <thead id="projects-thead"></thead>
+                <tbody id="projects-tbody"></tbody>
+              </table>
+            </div>
+            <div class="empty" id="projects-empty" style="display:none">暂无数据，点击右上角「新增项目」开始录入</div>
+          </div>
+        </section>
+
+        <!-- ============ 投标决策分析 ============ -->
+        <section class="view" id="view-decision" style="display:none">
+          <div class="decision-summary" id="decision-summary"></div>
+          <div class="card">
+            <div class="card-head"><h3>待决策项目</h3><span class="hint">点击「决策」进行多维评分</span></div>
+            <div class="decision-list" id="decision-list"></div>
+          </div>
+        </section>
+
+        <!-- ============ 中标复盘 ============ -->
+        <section class="view" id="view-review" style="display:none">
+          <div class="grid-3">
+            <div class="card"><div class="card-head"><h3>未中标原因分布</h3></div><div class="chart" id="review-chart-lose"></div></div>
+            <div class="card"><div class="card-head"><h3>中标 / 未中标金额对比</h3></div><div class="chart" id="review-chart-amount"></div></div>
+            <div class="card"><div class="card-head"><h3>复盘要点沉淀</h3></div><div id="review-notes" class="review-notes"></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>已出结果项目（点击复盘）</h3></div>
+            <div class="review-list" id="review-list"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ============ 新增/编辑项目弹窗 ============ -->
+  <div class="modal-mask" id="modal-form" style="display:none">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3 id="form-title">新增项目</h3>
+        <button class="modal-close" data-close="modal-form">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="project-form">
+          <fieldset class="fset"><legend>基本信息</legend>
+            <div class="form-grid">
+              <label class="f-field f-full">项目名称<span class="req">*</span>
+                <input type="text" name="project_name" required />
+              </label>
+              <label class="f-field">招标编号<input type="text" name="tender_no" /></label>
+              <label class="f-field">原文链接（招标公告网址）<input type="url" name="source_url" placeholder="https://…" /></label>
+              <label class="f-field">招标单位 / 采购人<input type="text" name="tenderer" /></label>
+              <label class="f-field">招标代理机构<input type="text" name="agency" /></label>
+              <label class="f-field">项目类型
+                <select name="category"></select>
+              </label>
+              <label class="f-field">所属地区
+                <select name="region"></select>
+              </label>
+              <label class="f-field">公告日期<input type="date" name="publish_date" /></label>
+              <label class="f-field">预算金额（万元）<input type="number" step="0.01" min="0" name="budget" /></label>
+              <label class="f-field">投标保证金（万元）<input type="number" step="0.01" min="0" name="deposit" /></label>
+              <label class="f-field">投标截止时间<input type="datetime-local" name="deadline" /></label>
+              <label class="f-field">开标时间<input type="datetime-local" name="open_time" /></label>
+              <label class="f-field">评标方式
+                <select name="evaluation_method">
+                  <option value="">未明确</option>
+                  <option>综合评分法</option>
+                  <option>最低价中标</option>
+                  <option>性价比法</option>
+                  <option>其他</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset class="fset"><legend>资质与要求</legend>
+            <div class="form-grid">
+              <label class="f-field f-full">资质要求<textarea name="qualification" rows="2"></textarea></label>
+              <label class="f-field f-full">业绩要求<textarea name="performance_req" rows="2"></textarea></label>
+              <label class="f-field f-full">技术要求要点<textarea name="tech_req" rows="2"></textarea></label>
+              <label class="f-check"><input type="checkbox" name="green_qualification" /> 要求双碳/认证相关资质</label>
+            </div>
+          </fieldset>
+          <fieldset class="fset"><legend>我方评估与决策</legend>
+            <div class="form-grid">
+              <label class="f-field">我方资质匹配度（0-100）<input type="number" min="0" max="100" name="our_match" /></label>
+              <label class="f-field">负责人<input type="text" name="owner" /></label>
+              <label class="f-field">跟进状态
+                <select name="status"></select>
+              </label>
+              <label class="f-field">投标决策
+                <select name="decision">
+                  <option value="">未决策</option>
+                  <option>投</option><option>不投</option><option>观望</option>
+                </select>
+              </label>
+              <label class="f-field f-full">决策理由<textarea name="decision_reason" rows="2"></textarea></label>
+            </div>
+          </fieldset>
+          <fieldset class="fset"><legend>投标结果与复盘</legend>
+            <div class="form-grid">
+              <label class="f-field">投标结果
+                <select name="result">
+                  <option value="">待定</option>
+                  <option>中标</option><option>未中标</option><option>流标</option><option>废标</option>
+                </select>
+              </label>
+              <label class="f-field">我方报价（万元）<input type="number" step="0.01" min="0" name="our_price" /></label>
+              <label class="f-field">中标金额（万元）<input type="number" step="0.01" min="0" name="win_amount" /></label>
+              <label class="f-field">中标方<input type="text" name="winner" /></label>
+              <label class="f-field">主要竞争对手<input type="text" name="competitor" /></label>
+              <label class="f-field">未中标主要原因
+                <select name="lose_reason"><option value="">—</option></select>
+              </label>
+              <label class="f-field f-full">未中标详细说明<textarea name="lose_detail" rows="2"></textarea></label>
+              <label class="f-field f-full">复盘总结 / 改进建议<textarea name="review_note" rows="2"></textarea></label>
+              <label class="f-field f-full">备注<textarea name="remarks" rows="2"></textarea></label>
+            </div>
+          </fieldset>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="modal-form">取消</button>
+        <button class="btn btn-primary" id="btn-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 项目详情弹窗 ============ -->
+  <div class="modal-mask" id="modal-detail" style="display:none">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>项目详情</h3>
+        <button class="modal-close" data-close="modal-detail">×</button>
+      </div>
+      <div class="modal-body" id="detail-body"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="btn-detail-delete">删除</button>
+        <span class="flex-gap"></span>
+        <button class="btn btn-ghost" data-close="modal-detail">关闭</button>
+        <button class="btn btn-primary" id="btn-detail-edit">编辑</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 投标决策评分弹窗 ============ -->
+  <div class="modal-mask" id="modal-decision" style="display:none">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>投标决策评分</h3>
+        <button class="modal-close" data-close="modal-decision">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="decision-proj-name" id="decision-proj-name"></div>
+        <div class="score-grid" id="score-grid"></div>
+        <div class="decision-result-box" id="decision-result-box"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="modal-decision">取消</button>
+        <button class="btn btn-primary" id="btn-decision-save">保存决策</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 云端配置弹窗 ============ -->
+  <div class="modal-mask" id="modal-config" style="display:none">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>配置云端多人协作</h3>
+        <button class="modal-close" data-close="modal-config">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="config-intro">
+          填入 Supabase 项目信息后，所有打开本平台的人将共享同一份数据，实现多人实时编辑（类似金山文档）。
+        </div>
+        <label class="f-field">Supabase Project URL
+          <input type="text" id="cfg-url" placeholder="https://xxxx.supabase.co" />
+        </label>
+        <label class="f-field" style="margin-top:12px">Supabase anon public key
+          <textarea id="cfg-key" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."></textarea>
+        </label>
+        <div class="config-tip">
+          <b>获取方式：</b>登录 supabase.com → 打开项目 → 左侧 Project Settings → API，复制 Project URL 和 anon public key。<br />
+          <b>前置条件：</b>需先在 Supabase 的 SQL Editor 中运行 <code>supabase/schema.sql</code> 建表。<br />
+          <span class="config-warn">仅保存在本机浏览器，不会上传到任何第三方。</span>
+        </div>
+        <div id="cfg-msg" class="config-msg" style="display:none"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="btn-cfg-clear">清除配置</button>
+        <span class="flex-gap"></span>
+        <button class="btn btn-ghost" data-close="modal-config">取消</button>
+        <button class="btn btn-primary" id="btn-cfg-save">保存并连接</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
