@@ -77,6 +77,7 @@ textarea { resize: vertical; }
 .sync-gear { margin-left: auto; opacity: .8; font-size: 13px; }
 .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex-shrink: 0; }
 .sync-status.online .sync-dot { background: #22c55e; }
+.sync-status.offline .sync-dot { background: var(--red); }
 
 /* 云端配置弹窗 */
 .config-intro { font-size: 13px; color: var(--text-2); line-height: 1.7; margin-bottom: 16px; padding: 12px 14px; background: var(--primary-soft); border-radius: 8px; }
