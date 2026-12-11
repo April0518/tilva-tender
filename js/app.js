@@ -671,6 +671,7 @@ function openDetail(id) {
     ["原文链接", p.source_url ? "__LINK__" + p.source_url : "—", false, false, "link"],
     ["招标编号", p.tender_no], ["招标单位/采购人", p.tenderer],
     ["招标代理机构", p.agency], ["项目类型", p.category], ["所属地区", p.region],
+    ["招标内容", p.tender_content || "—", false, true],
     ["公告日期", fmtDate(p.publish_date)], ["预算金额", p.budget ? p.budget + " 万元" : "—"],
     ["投标保证金", p.deposit ? p.deposit + " 万元" : "—"], ["投标截止时间", fmtDateTime(p.deadline)],
     ["开标时间", fmtDateTime(p.open_time)], ["评标方式", p.evaluation_method || "—"],
@@ -852,8 +853,8 @@ function closeModal(id) { document.getElementById(id).style.display = "none"; }
 /* ---------------- 导出 CSV ---------------- */
 function exportCSV() {
   if (!projects.length) { toast("暂无数据可导出", true); return; }
-  const headers = ["项目名称","原文链接","招标编号","招标单位","代理机构","项目类型","地区","公告日期","预算(万)","保证金(万)","投标截止","开标时间","评标方式","资质要求","业绩要求","要求双碳资质","技术要求","我方匹配度","投标决策","决策理由","决策评分","负责人","跟进状态","投标结果","我方报价(万)","中标金额(万)","中标方","竞争对手","未中标原因","未中标说明","复盘总结","备注","创建时间"];
-  const keys = ["project_name","source_url","tender_no","tenderer","agency","category","region","publish_date","budget","deposit","deadline","open_time","evaluation_method","qualification","performance_req","green_qualification","tech_req","our_match","decision","decision_reason","decision_score","owner","status","result","our_price","win_amount","winner","competitor","lose_reason","lose_detail","review_note","remarks","created_at"];
+  const headers = ["项目名称","原文链接","招标编号","招标单位","代理机构","项目类型","地区","公告日期","预算(万)","保证金(万)","投标截止","开标时间","评标方式","招标内容","资质要求","业绩要求","要求双碳资质","技术要求","我方匹配度","投标决策","决策理由","决策评分","负责人","跟进状态","投标结果","我方报价(万)","中标金额(万)","中标方","竞争对手","未中标原因","未中标说明","复盘总结","备注","创建时间"];
+  const keys = ["project_name","source_url","tender_no","tenderer","agency","category","region","publish_date","budget","deposit","deadline","open_time","evaluation_method","tender_content","qualification","performance_req","green_qualification","tech_req","our_match","decision","decision_reason","decision_score","owner","status","result","our_price","win_amount","winner","competitor","lose_reason","lose_detail","review_note","remarks","created_at"];
   const escCSV = v => { if (v === null || v === undefined) return ""; const s = String(v).replace(/"/g, '""'); return `"${s}"`; };
   const lines = [headers.map(escCSV).join(",")];
   projects.forEach(p => {
