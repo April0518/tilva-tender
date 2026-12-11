@@ -72,7 +72,13 @@ const DB = {
       } catch (e) {
         console.warn("Supabase 连接失败，回退本地模式：", e);
         sb = null;
-        document.getElementById("sync-text").textContent = "本地模式";
+        document.getElementById("sync-text").textContent = "云端未连接";
+        document.getElementById("sync-status").classList.add("offline");
+        // 提示：可能是免费项目因长期无活动被暂停
+        const msg = String((e && e.message) || e);
+        if (/paused|suspend|inactive|project.*not.*found/i.test(msg)) {
+          toast("数据库暂时离线，请联系管理员恢复", true);
+        }
       }
     }
     await this.load();
