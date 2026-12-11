@@ -638,6 +638,8 @@ async function submitForm() {
   payload.green_qualification = form.elements["green_qualification"].checked;
   payload.deadline = toLocalISO(payload.deadline);
   payload.open_time = toLocalISO(payload.open_time);
+  // 公告日期为 date 类型：空值必须传 null，否则数据库报 invalid input syntax for type date
+  if (!payload.publish_date || payload.publish_date === "") payload.publish_date = null;
   if (payload.budget === "") payload.budget = null; else payload.budget = Number(payload.budget);
   if (payload.deposit === "") payload.deposit = null; else payload.deposit = Number(payload.deposit);
   if (payload.our_price === "") payload.our_price = null; else payload.our_price = Number(payload.our_price);
