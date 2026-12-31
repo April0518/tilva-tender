@@ -24,7 +24,7 @@
     #boot.hide{opacity:0;pointer-events:none}
   </style>
   <script>window.__errs = []; window.addEventListener('error', function(e){ window.__errs.push((e.message||'?') + ' @ ' + (e.filename||'?') + ':' + e.lineno + ':' + e.colno); });</script>
-  <script src="vendor/echarts.simple.min.js" defer></script>
+  <script src="vendor/echarts.common.min.js" defer></script>
   <script src="vendor/supabase.min.js" defer></script>
 </head>
 <body>
@@ -58,7 +58,10 @@
           <span class="nav-icon">🎯</span>投标决策分析
         </a>
         <a class="nav-item" data-view="review" href="#review">
-          <span class="nav-icon">📋</span>中标复盘
+          <span class="nav-icon">📋</span>结果复盘
+        </a>
+        <a class="nav-item" data-view="resources" href="#resources">
+          <span class="nav-icon">📁</span>资料中心
         </a>
       </nav>
       <div class="sidebar-footer">
@@ -66,7 +69,7 @@
           <span class="sync-dot"></span><span id="sync-text">本地模式</span>
           <span class="sync-gear">⚙</span>
         </div>
-        <div class="ver">v1.0 · 部门内部工具</div>
+        <div class="ver">v1.1 · 本地预览版（未上线）</div>
       </div>
     </aside>
 
@@ -100,21 +103,21 @@
               <div class="chart" id="chart-trend"></div>
             </div>
             <div class="card">
-              <div class="card-head"><h3>项目类型分布</h3></div>
+              <div class="card-head"><h3>项目类型分布</h3><span class="hint">共 <b id="cat-total">0</b> 项</span></div>
               <div class="chart" id="chart-category"></div>
             </div>
           </div>
           <div class="grid-3">
             <div class="card">
-              <div class="card-head"><h3>地区分布</h3></div>
+              <div class="card-head"><h3>地区分布</h3><span class="hint">TOP 10</span></div>
               <div class="chart" id="chart-region"></div>
             </div>
             <div class="card">
-              <div class="card-head"><h3>投标结果分布</h3></div>
+              <div class="card-head"><h3>投标结果分布</h3><span class="hint">共 <b id="result-total">0</b> 项</span></div>
               <div class="chart" id="chart-result"></div>
             </div>
             <div class="card">
-              <div class="card-head"><h3>投标决策构成</h3></div>
+              <div class="card-head"><h3>投标决策构成</h3><span class="hint">共 <b id="decision-total">0</b> 项</span></div>
               <div class="chart" id="chart-decision"></div>
             </div>
           </div>
@@ -178,10 +181,10 @@
           </div>
         </section>
 
-        <!-- ============ 中标复盘 ============ -->
+        <!-- ============ 结果复盘 ============ -->
         <section class="view" id="view-review" style="display:none">
           <div class="grid-3">
-            <div class="card"><div class="card-head"><h3>未中标原因分布</h3></div><div class="chart" id="review-chart-lose"></div></div>
+            <div class="card"><div class="card-head"><h3>未中标原因分布</h3></div><div class="chart chart-sm" id="review-chart-lose"></div></div>
             <div class="card"><div class="card-head"><h3>中标 / 未中标金额对比</h3></div><div class="chart" id="review-chart-amount"></div></div>
             <div class="card"><div class="card-head"><h3>复盘要点沉淀</h3></div><div id="review-notes" class="review-notes"></div></div>
           </div>
@@ -189,6 +192,32 @@
             <div class="card-head"><h3>已出结果项目（点击复盘）</h3></div>
             <div class="review-list" id="review-list"></div>
           </div>
+        </section>
+
+        <!-- ============ 资料中心 ============ -->
+        <section class="view" id="view-resources" style="display:none">
+          <div class="res-notice" id="res-notice" style="display:none"></div>
+          <div class="filter-bar">
+            <input type="text" id="f-res-keyword" placeholder="搜索资料名称 / 网址 / 账号 / 备注…" />
+            <select id="f-res-category"><option value="">全部分类</option></select>
+            <button class="btn btn-ghost" id="btn-res-reset">重置</button>
+            <span class="filter-count" id="res-count"></span>
+            <button class="btn btn-primary" id="btn-add-res">＋ 新增资料</button>
+          </div>
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table" id="res-table">
+                <thead>
+                  <tr>
+                    <th>资料名称</th><th>分类</th><th>网址</th><th>账号</th><th>密码</th><th>备注</th><th>登记人</th><th>录入时间</th><th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="res-tbody"></tbody>
+              </table>
+            </div>
+            <div class="empty" id="res-empty" style="display:none">暂无资料，点击右上角「＋ 新增资料」开始录入</div>
+          </div>
+          <div class="res-foot-hint">仅限内部共享使用：账号密码以明文保存在数据库中，请勿存放个人敏感密码；离职或换号后请及时更新。</div>
         </section>
       </div>
     </main>
@@ -246,7 +275,7 @@
           <fieldset class="fset"><legend>我方评估与决策</legend>
             <div class="form-grid">
               <label class="f-field">我方资质匹配度（0-100）<input type="number" min="0" max="100" name="our_match" /></label>
-              <label class="f-field">负责人<input type="text" name="owner" /></label>
+              <label class="f-field">登记人<input type="text" name="owner" placeholder="填写本条记录的录入人" /></label>
               <label class="f-field">跟进状态
                 <select name="status"></select>
               </label>
@@ -316,10 +345,61 @@
         <div class="decision-proj-name" id="decision-proj-name"></div>
         <div class="score-grid" id="score-grid"></div>
         <div class="decision-result-box" id="decision-result-box"></div>
+        <div class="decision-conclusion">
+          <label class="f-field">决策结论（保存后同步更新信息库的「决策」与「状态」）
+            <select id="decision-choice">
+              <option value="投">投 —— 推进到「已报名」</option>
+              <option value="观望">观望 —— 保持「待评估」</option>
+              <option value="不投">不投 —— 标记「不参与」</option>
+            </select>
+          </label>
+          <div class="hint" id="decision-sync-hint">保存后：信息库「决策」显示该结论，「状态」按结论自动推进。</div>
+        </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-ghost" data-close="modal-decision">取消</button>
         <button class="btn btn-primary" id="btn-decision-save">保存决策</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 新增/编辑资料弹窗 ============ -->
+  <div class="modal-mask" id="modal-resource" style="display:none">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="res-form-title">新增资料</h3>
+        <button class="modal-close" data-close="modal-resource">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="resource-form">
+          <div class="form-grid">
+            <label class="f-field f-full">资料名称<span class="req">*</span>
+              <input type="text" name="title" placeholder="如：中国政府采购网 / 某省公共资源交易中心" required />
+            </label>
+            <label class="f-field">分类
+              <select name="category"></select>
+            </label>
+            <label class="f-field">登记人
+              <input type="text" name="owner" placeholder="填写本条资料的录入人" />
+            </label>
+            <label class="f-field f-full">网址
+              <input type="url" name="url" placeholder="https://…" />
+            </label>
+            <label class="f-field">账号
+              <input type="text" name="account" placeholder="登录账号 / 用户名" autocomplete="off" />
+            </label>
+            <label class="f-field">密码
+              <input type="text" name="password" placeholder="登录密码" autocomplete="off" />
+            </label>
+            <label class="f-field f-full">备注
+              <textarea name="note" rows="3" placeholder="如：适用于某某平台报名；密码有效期；联系人等"></textarea>
+            </label>
+          </div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="modal-resource">取消</button>
+        <button class="btn btn-primary" id="btn-res-save">保存</button>
       </div>
     </div>
   </div>
