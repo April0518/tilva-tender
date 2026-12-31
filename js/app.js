@@ -33,7 +33,7 @@ const REGIONS = [
   "海南", "四川", "贵州", "云南", "陕西", "甘肃", "青海", "台湾", "内蒙古", "广西",
   "西藏", "宁夏", "新疆", "香港", "澳门"
 ];
-const STATUSES = ["待评估", "已报名", "已投标", "已开标", "已定标"];
+const STATUSES = ["待评估", "已报名", "已投标", "已开标", "已定标", "不参与"];
 const RESULTS = ["待定", "中标", "未中标", "流标", "废标"];
 const LOSE_REASONS = [
   "价格偏高", "资质不符/业绩不足", "技术方案得分低", "商务条件不满足",
@@ -47,6 +47,7 @@ const DECISION_DIMS = [
   { key: "dim_resource",    label: "资源与工期", weight: 0.10, hint: "人力与交付能力是否足够" },
   { key: "dim_competition", label: "竞争烈度",   weight: 0.15, hint: "预计竞争对手数量与实力（越多分越低）" }
 ];
+const RES_CATEGORIES = ["招投标平台", "CA账号密码", "行业网站", "内部系统", "其他资料"];
 
 /* ---------------- 全局状态 ---------------- */
 let sb = null;
@@ -56,6 +57,8 @@ let currentPeriod = "quarter";  // 统计周期：month / quarter / year
 let editingId = null;       // 正在编辑的项目 id
 let decidingId = null;      // 正在决策的项目 id
 let detailId = null;        // 详情弹窗中的项目 id
+let resources = [];         // 资料中心数据
+let editingResId = null;    // 正在编辑的资料 id
 const charts = {};          // echarts 实例缓存
 
 /* ---------------- 数据层 ---------------- */
@@ -93,6 +96,8 @@ const DB = {
       try { projects = JSON.parse(localStorage.getItem(LS_KEY)) || []; }
       catch (e) { projects = []; }
     }
+    // 兼容旧数据：历史状态「已放弃」统一显示为「不参与」
+    projects.forEach(p => { if (p.status === "已放弃") p.status = "不参与"; });
   },
 
   persistLocal() {
@@ -141,7 +146,81 @@ const DB = {
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, async () => {
         await this.load(); renderAll();
       })
+      .on("postgres_changes", { event: "*", schema: "public", table: "resources" }, async () => {
+        await RES.load(); if (currentView === "resources") renderResources();
+      })
       .subscribe();
+  }
+};
+
+/* 资料中心数据层：云端 resources 表 / 本地 localStorage 双模式 */
+const LS_RES_KEY = "green_tender_resources_v1";
+const RES = {
+  async load() {
+    if (sb) {
+      const { data, error } = await sb.from("resources").select("*").order("created_at", { ascending: false });
+      if (error) { resources = []; this.showTableMissing(error); return; }
+      resources = data || [];
+    } else {
+      try { resources = JSON.parse(localStorage.getItem(LS_RES_KEY)) || []; }
+      catch (e) { resources = []; }
+    }
+  },
+
+  showTableMissing(error) {
+    const msg = String((error && error.message) || error || "");
+    const el = document.getElementById("res-notice");
+    if (!el) return;
+    if (/does not exist|schema cache|relation|找不到/i.test(msg)) {
+      el.style.display = "block";
+      el.innerHTML = `云端还没有 <b>resources</b> 表。请管理员在 Supabase 的 SQL Editor 中运行
+        <code>supabase/add_resources.sql</code>，运行后刷新页面即可多人共享资料。`;
+    } else {
+      el.style.display = "block";
+      el.textContent = "资料加载失败：" + msg;
+    }
+  },
+
+  persistLocal() {
+    localStorage.setItem(LS_RES_KEY, JSON.stringify(resources));
+  },
+
+  async insert(payload) {
+    if (sb) {
+      const { data, error } = await sb.from("resources").insert(payload).select().single();
+      if (error) { toast("保存失败：" + error.message, true); return null; }
+      return data;
+    }
+    const rec = { id: uid(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...payload };
+    resources.unshift(rec);
+    this.persistLocal();
+    return rec;
+  },
+
+  async update(id, payload) {
+    if (sb) {
+      const { data, error } = await sb.from("resources").update(payload).eq("id", id).select().single();
+      if (error) { toast("更新失败：" + error.message, true); return null; }
+      return data;
+    }
+    const i = resources.findIndex(r => r.id === id);
+    if (i >= 0) {
+      resources[i] = { ...resources[i], ...payload, updated_at: new Date().toISOString() };
+      this.persistLocal();
+      return resources[i];
+    }
+    return null;
+  },
+
+  async remove(id) {
+    if (sb) {
+      const { error } = await sb.from("resources").delete().eq("id", id);
+      if (error) { toast("删除失败：" + error.message, true); return false; }
+    } else {
+      resources = resources.filter(r => r.id !== id);
+      this.persistLocal();
+    }
+    return true;
   }
 };
 
@@ -186,6 +265,60 @@ function toast(msg, isErr) {
   t._timer = setTimeout(() => { t.className = "toast"; }, 2400);
 }
 
+/* 复制文本到剪贴板（兼容非 https / 旧浏览器） */
+function copyText(text, okMsg) {
+  const done = () => toast(okMsg || "已复制");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+function fallbackCopy(text, done) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    done();
+  } catch (e) { toast("复制失败，请手动选择复制", true); }
+}
+
+/* 百分比：保留一位小数，避免除零 */
+function pct(part, total) {
+  if (!total) return "0%";
+  return (part / total * 100).toFixed(1).replace(/\.0$/, "") + "%";
+}
+
+/* 统一悬停提示样式：标题行 + 数量 + 占比 */
+const TIP_STYLE = {
+  backgroundColor: "rgba(255,255,255,.97)",
+  borderColor: "#c9e8d8",
+  borderWidth: 1,
+  padding: [9, 13],
+  textStyle: { color: "#143327", fontSize: 13 },
+  extraCssText: "box-shadow:0 6px 20px rgba(16,100,60,.16);border-radius:9px;"
+};
+/* 饼图/单值提示：名称 + 数量 + 占比 */
+function tipItem(unit, total, pctLabel) {
+  return p => `<div style="font-weight:700;margin-bottom:4px">${esc(p.name)}</div>
+    <div style="color:#4a6b59">数量：<b style="color:#143327">${p.value}</b> ${unit}</div>
+    <div style="color:#4a6b59">${pctLabel}：<b style="color:#0e9f6e">${pct(p.value, total)}</b></div>`;
+}
+/* 柱状提示：名称 + 数量 + 占比 */
+function tipAxis(unit, total, pctLabel) {
+  return ps => {
+    const it = ps[0];
+    return `<div style="font-weight:700;margin-bottom:4px">${esc(it.name)}</div>
+      <div style="color:#4a6b59">数量：<b style="color:#143327">${it.value}</b> ${unit}</div>
+      <div style="color:#4a6b59">${pctLabel}：<b style="color:#0e9f6e">${pct(it.value, total)}</b></div>`;
+  };
+}
+
 /* 结果/决策/状态 → 样式标签 */
 function tagClass(type, val) {
   if (type === "result") {
@@ -195,7 +328,7 @@ function tagClass(type, val) {
     return { "投": "tag-green", "不投": "tag-red", "观望": "tag-amber" }[val] || "tag-gray";
   }
   if (type === "status") {
-    return { "待评估": "tag-gray", "已报名": "tag-blue", "已投标": "tag-teal", "已开标": "tag-amber", "已定标": "tag-green" }[val] || "tag-gray";
+    return { "待评估": "tag-gray", "已报名": "tag-blue", "已投标": "tag-teal", "已开标": "tag-amber", "已定标": "tag-green", "不参与": "tag-gray", "已放弃": "tag-gray" }[val] || "tag-gray";
   }
   return "tag-gray";
 }
@@ -213,7 +346,7 @@ function calcDecision(dims) {
 }
 
 /* ---------------- 视图切换 ---------------- */
-const VIEW_TITLES = { dashboard: "数据看板", board: "展板大屏", projects: "招投标信息库", decision: "投标决策分析", review: "中标复盘" };
+const VIEW_TITLES = { dashboard: "数据看板", board: "展板大屏", projects: "招投标信息库", decision: "投标决策分析", review: "结果复盘", resources: "资料中心" };
 function switchView(name) {
   currentView = name;
   $$(".nav-item").forEach(a => a.classList.toggle("active", a.dataset.view === name));
@@ -232,10 +365,14 @@ function switchView(name) {
   }
   // 进入展板时把背景交给 body，退出时清理
   document.getElementById("app").classList.toggle("board-mode", name === "board");
+  // 资料中心有独立的操作按钮，顶栏「导出 CSV / 新增项目」仅对招投标数据有效
+  const topActions = document.querySelector(".topbar-actions");
+  if (topActions) topActions.style.display = (name === "resources") ? "none" : "flex";
   if (name === "dashboard") renderDashboard();
   if (name === "projects") renderTable();
   if (name === "decision") renderDecision();
   if (name === "review") renderReview();
+  if (name === "resources") { renderResources(); }
   setTimeout(resizeCharts, 50);
 }
 
@@ -246,6 +383,7 @@ function renderAll() {
   else if (currentView === "projects") renderTable();
   else if (currentView === "decision") renderDecision();
   else if (currentView === "review") renderReview();
+  else if (currentView === "resources") renderResources();
 }
 
 function resizeCharts() {
@@ -380,7 +518,7 @@ function renderTrend() {
   const win = keys.map(k => projects.filter(p => winKey(p) === k).length);
   c.setOption({
     color: ["#12b981", "#2563eb"],
-    tooltip: { trigger: "axis" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "axis" }),
     legend: { data: ["新增项目", "中标项目"], top: 0, right: 0 },
     grid: { left: 40, right: 16, top: 40, bottom: 28 },
     xAxis: { type: "category", data: label, axisLine: { lineStyle: { color: "#ccc" } } },
@@ -398,14 +536,17 @@ function renderCategory() {
   const map = {};
   projects.forEach(p => { const k = p.category || "未分类"; map[k] = (map[k] || 0) + 1; });
   const data = Object.entries(map).sort((a, b) => b[1] - a[1]);
+  const total = projects.length;
   c.setOption({
     color: PALETTE,
-    tooltip: { trigger: "item", formatter: "{b}: {c} 项 ({d}%)" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "item", formatter: tipItem("项", total, "占总项目") }),
     legend: { type: "scroll", orient: "vertical", right: 0, top: "middle", textStyle: { fontSize: 12 } },
     series: [{ type: "pie", radius: ["42%", "68%"], center: ["36%", "50%"], avoidLabelOverlap: true,
       itemStyle: { borderColor: "#fff", borderWidth: 2 },
       label: { show: false }, data: data.map(([name, value]) => ({ name, value })) }]
   });
+  const tEl = document.getElementById("cat-total");
+  if (tEl) tEl.textContent = total;
 }
 
 function renderRegion() {
@@ -414,13 +555,16 @@ function renderRegion() {
   const map = {};
   projects.forEach(p => { const k = p.region || "未标注"; map[k] = (map[k] || 0) + 1; });
   const data = Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const total = projects.length;
   c.setOption({
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    grid: { left: 60, right: 16, top: 16, bottom: 28 },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "axis", axisPointer: { type: "shadow" },
+      formatter: tipAxis("项", total, "占总项目") }),
+    grid: { left: 60, right: 46, top: 16, bottom: 28 },
     xAxis: { type: "value", minInterval: 1, splitLine: { lineStyle: { color: "#eee" } } },
     yAxis: { type: "category", data: data.map(d => d[0]).reverse(), axisLine: { lineStyle: { color: "#ccc" } } },
     series: [{ type: "bar", data: data.map(d => d[1]).reverse(), barWidth: "55%",
-      itemStyle: { color: "#0d9488", borderRadius: [0, 4, 4, 0] } }]
+      itemStyle: { color: "#0d9488", borderRadius: [0, 4, 4, 0] },
+      label: { show: true, position: "right", formatter: p => `${p.value} 项`, fontSize: 11, color: "#4a6b59" } }]
   });
 }
 
@@ -432,14 +576,18 @@ function renderResult() {
   const order = ["中标", "未中标", "流标", "废标", "待定"];
   const data = order.filter(k => map[k]).map(k => ({ name: k, value: map[k] }));
   const colors = { "中标": "#0e9f6e", "未中标": "#ef4444", "流标": "#f59e0b", "废标": "#64748b", "待定": "#94a3b8" };
+  const total = projects.length;
   c.setOption({
-    tooltip: { trigger: "item", formatter: "{b}: {c} 项 ({d}%)" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "item", formatter: tipItem("项", total, "占总项目") }),
     legend: { bottom: 0, textStyle: { fontSize: 12 } },
     series: [{ type: "pie", radius: ["40%", "66%"], center: ["50%", "44%"],
       itemStyle: { borderColor: "#fff", borderWidth: 2 },
-      label: { show: false },
+      label: { show: true, formatter: p => pct(p.value, total), fontSize: 11, color: "#4a6b59" },
+      labelLine: { length: 6, length2: 8 },
       data: data.map(d => ({ ...d, itemStyle: { color: colors[d.name] } })) }]
   });
+  const tEl = document.getElementById("result-total");
+  if (tEl) tEl.textContent = total;
 }
 
 function renderDecisionPie() {
@@ -448,13 +596,19 @@ function renderDecisionPie() {
   const map = {};
   projects.forEach(p => { const k = p.decision || "未决策"; map[k] = (map[k] || 0) + 1; });
   const colors = { "投": "#0e9f6e", "不投": "#ef4444", "观望": "#f59e0b", "未决策": "#94a3b8" };
+  const total = projects.length;
+  const entries = ["投", "不投", "观望", "未决策"].filter(k => map[k]).map(k => [k, map[k]]);
   c.setOption({
-    tooltip: { trigger: "item", formatter: "{b}: {c} 项 ({d}%)" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "item", formatter: tipItem("项", total, "占总项目") }),
     legend: { bottom: 0, textStyle: { fontSize: 12 } },
     series: [{ type: "pie", radius: ["40%", "66%"], center: ["50%", "44%"],
-      itemStyle: { borderColor: "#fff", borderWidth: 2 }, label: { show: false },
-      data: Object.entries(map).map(([name, value]) => ({ name, value, itemStyle: { color: colors[name] || "#94a3b8" } })) }]
+      itemStyle: { borderColor: "#fff", borderWidth: 2 },
+      label: { show: true, formatter: p => pct(p.value, total), fontSize: 11, color: "#4a6b59" },
+      labelLine: { length: 6, length2: 8 },
+      data: entries.map(([name, value]) => ({ name, value, itemStyle: { color: colors[name] || "#94a3b8" } })) }]
   });
+  const tEl = document.getElementById("decision-total");
+  if (tEl) tEl.textContent = total;
 }
 
 /* ---------------- 展板大屏 ---------------- */
@@ -476,7 +630,7 @@ function renderBoard() {
   const label = months.map(m => m.slice(5) + "月");
   c.setOption({
     color: ["#10b981", "#0ea5a4"], textStyle: { color: "#143327" },
-    tooltip: { trigger: "axis" }, legend: { data: ["新增", "中标"], top: 0, right: 0, textStyle: { color: "#143327" } },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "axis" }), legend: { data: ["新增", "中标"], top: 0, right: 0, textStyle: { color: "#143327" } },
     grid: { left: 40, right: 16, top: 40, bottom: 28 },
     xAxis: { type: "category", data: label, axisLine: { lineStyle: { color: "#a8ddc2" } }, axisLabel: { color: "#5b7d6c" } },
     yAxis: { type: "value", minInterval: 1, splitLine: { lineStyle: { color: "#d9f0e3" } }, axisLabel: { color: "#5b7d6c" } },
@@ -489,12 +643,15 @@ function renderBoard() {
   // 类型
   c = chart("board-chart-category");
   const cmap = {}; projects.forEach(p => { const k = p.category || "未分类"; cmap[k] = (cmap[k]||0)+1; });
+  const bTotal = projects.length;
   c.setOption({
     color: PALETTE, textStyle: { color: "#143327" },
-    tooltip: { trigger: "item", textStyle: { color: "#1f2a25" } },
-    legend: { textStyle: { color: "#143327" } },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "item",
+      formatter: tipItem("项", bTotal, "占总项目") }),
     series: [{ type: "pie", radius: ["45%", "70%"], center: ["50%", "50%"],
-      itemStyle: { borderColor: "#ffffff", borderWidth: 2 }, label: { show: false },
+      itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
+      label: { show: true, formatter: p => `${pct(p.value, bTotal)}`, fontSize: 11, color: "#3f6b58" },
+      labelLine: { length: 5, length2: 5 },
       data: Object.entries(cmap).map(([name,value])=>({name,value})) }]
   });
 
@@ -503,23 +660,32 @@ function renderBoard() {
   const rmap = {}; projects.forEach(p => { const k = p.region || "未标注"; rmap[k] = (rmap[k]||0)+1; });
   const rdata = Object.entries(rmap).sort((a,b)=>b[1]-a[1]).slice(0, 8);
   c.setOption({
-    textStyle: { color: "#143327" }, tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    grid: { left: 60, right: 16, top: 16, bottom: 28 },
+    textStyle: { color: "#143327" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "axis", axisPointer: { type: "shadow" },
+      formatter: tipAxis("项", bTotal, "占总项目") }),
+    grid: { left: 60, right: 46, top: 16, bottom: 28 },
     xAxis: { type: "value", minInterval: 1, splitLine: { lineStyle: { color: "#d9f0e3" } }, axisLabel: { color: "#5b7d6c" } },
     yAxis: { type: "category", data: rdata.map(d=>d[0]).reverse(), axisLine: { lineStyle: { color: "#a8ddc2" } }, axisLabel: { color: "#5b7d6c" } },
-    series: [{ type: "bar", data: rdata.map(d=>d[1]).reverse(), barWidth: "55%", itemStyle: { color: "#0ea5a4", borderRadius: [0,4,4,0] } }]
+    series: [{ type: "bar", data: rdata.map(d=>d[1]).reverse(), barWidth: "55%",
+      itemStyle: { color: "#0ea5a4", borderRadius: [0,4,4,0] },
+      label: { show: true, position: "right", formatter: p => `${p.value} 项`, fontSize: 11, color: "#3f6b58" } }]
   });
 
   // 未中标原因
   c = chart("board-chart-lose");
   const lmap = {}; projects.filter(p=>p.result==="未中标").forEach(p => { const k = p.lose_reason || "未填写"; lmap[k] = (lmap[k]||0)+1; });
   const ldata = Object.entries(lmap).sort((a,b)=>b[1]-a[1]).slice(0, 6);
+  const lTotal = projects.filter(p=>p.result==="未中标").length;
   c.setOption({
-    textStyle: { color: "#143327" }, tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    grid: { left: 90, right: 16, top: 16, bottom: 28 },
+    textStyle: { color: "#143327" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "axis", axisPointer: { type: "shadow" },
+      formatter: tipAxis("项", lTotal, "占未中标") }),
+    grid: { left: 90, right: 46, top: 16, bottom: 28 },
     xAxis: { type: "value", minInterval: 1, splitLine: { lineStyle: { color: "#d9f0e3" } }, axisLabel: { color: "#5b7d6c" } },
     yAxis: { type: "category", data: ldata.map(d=>d[0]).reverse(), axisLine: { lineStyle: { color: "#a8ddc2" } }, axisLabel: { color: "#5b7d6c" } },
-    series: [{ type: "bar", data: ldata.map(d=>d[1]).reverse(), barWidth: "50%", itemStyle: { color: "#ef4444", borderRadius: [0,4,4,0] } }]
+    series: [{ type: "bar", data: ldata.map(d=>d[1]).reverse(), barWidth: "50%",
+      itemStyle: { color: "#ef4444", borderRadius: [0,4,4,0] },
+      label: { show: true, position: "right", formatter: p => `${p.value} 项 · ${pct(p.value, lTotal)}`, fontSize: 11, color: "#8a3d3d" } }]
   });
 
   // 近期项目列表
@@ -541,7 +707,7 @@ function renderTable() {
     return true;
   });
 
-  const thead = ["项目名称", "原文链接", "类型", "地区", "招标单位", "预算(万)", "截止时间", "决策", "状态", "结果", "负责人", "录入时间", "操作"];
+  const thead = ["项目名称", "原文链接", "类型", "地区", "招标单位", "预算(万)", "截止时间", "决策", "状态", "结果", "登记人", "录入时间", "操作"];
   document.getElementById("projects-thead").innerHTML = "<tr>" + thead.map(h => `<th>${h}</th>`).join("") + "</tr>";
 
   const tbody = document.getElementById("projects-tbody");
@@ -610,6 +776,12 @@ function fillSelectOptions() {
   const freg = $("#f-region"); freg.innerHTML = `<option value="">全部地区</option>` + REGIONS.map(o => `<option>${o}</option>`).join("");
   const fst = $("#f-status"); fst.innerHTML = `<option value="">全部状态</option>` + STATUSES.map(o => `<option>${o}</option>`).join("");
   const fres = $("#f-result"); fres.innerHTML = `<option value="">全部结果</option>` + RESULTS.map(o => `<option>${o}</option>`).join("");
+
+  // 资料中心：分类下拉
+  const resCatForm = $("#resource-form select[name=category]");
+  if (resCatForm) resCatForm.innerHTML = RES_CATEGORIES.map(o => `<option>${o}</option>`).join("");
+  const frescat = $("#f-res-category");
+  if (frescat) frescat.innerHTML = `<option value="">全部分类</option>` + RES_CATEGORIES.map(o => `<option>${o}</option>`).join("");
 }
 
 function openForm(project) {
@@ -679,7 +851,7 @@ function openDetail(id) {
     ["技术要求要点", p.tech_req || "—", false, true], ["要求双碳资质", p.green_qualification ? "是" : "否"],
     ["我方资质匹配度", p.our_match != null ? p.our_match + "/100" : "—"],
     ["投标决策", p.decision || "未决策"], ["决策理由", p.decision_reason || "—", false, true],
-    ["负责人", p.owner || "—"], ["跟进状态", p.status || "—"],
+    ["登记人", p.owner || "—"], ["跟进状态", p.status || "—"],
     ["投标结果", p.result || "待定"], ["我方报价", p.our_price ? p.our_price + " 万元" : "—"],
     ["中标金额", p.win_amount ? p.win_amount + " 万元" : "—"], ["中标方", p.winner || "—"],
     ["主要竞争对手", p.competitor || "—"], ["未中标主要原因", p.lose_reason || "—"],
@@ -729,6 +901,7 @@ function renderDecision() {
         <div class="di-meta">${esc(p.category||"—")} · ${esc(p.region||"—")} · 预算 ${fmtMoney(p.budget)} · 截止 ${fmtDateTime(p.deadline)}</div>
       </div>
       ${p.decision ? `<span class="tag ${tagClass("decision", p.decision)}">${p.decision}</span>` : `<span class="tag tag-gray">未决策</span>`}
+      ${p.status ? `<span class="tag ${tagClass("status", p.status)}">${p.status}</span>` : `<span class="tag tag-gray">状态未定</span>`}
       <button class="btn btn-primary btn-sm" data-act="decide" data-id="${p.id}">决策</button>
     </div>`).join("");
 }
@@ -750,6 +923,14 @@ function openDecision(id) {
     updateDecisionPreview();
   }));
   updateDecisionPreview();
+  // 决策结论下拉：回显已有决策，未决策时按评分建议预选
+  const sel = document.getElementById("decision-choice");
+  if (sel) {
+    const adviceMap = { green: "投", amber: "观望", red: "不投" };
+    const dims0 = {};
+    DECISION_DIMS.forEach(d => { dims0[d.key] = Number(p[d.key] ?? 5); });
+    sel.value = p.decision || adviceMap[calcDecision(dims0).cls] || "投";
+  }
   openModal("modal-decision");
 }
 
@@ -768,6 +949,13 @@ function updateDecisionPreview() {
   box.innerHTML = `<div class="big-score" style="color:${color}">${r.score.toFixed(1)} / 10</div><div class="advice" style="color:${color}">${r.advice}</div>`;
 }
 
+/* 决策结论 → 跟进状态 的联动规则 */
+const DECISION_STATUS_MAP = {
+  "投": "已报名",
+  "观望": "待评估",
+  "不投": "不参与"
+};
+
 async function saveDecision() {
   const p = projects.find(x => x.id === decidingId);
   if (!p) return;
@@ -778,29 +966,46 @@ async function saveDecision() {
     document.getElementById("sv-" + d.key).textContent = el.value;
   });
   const r = calcDecision(dims);
+  const sel = document.getElementById("decision-choice");
   const adviceMap = { green: "投", amber: "观望", red: "不投" };
-  const payload = { ...dims, decision_score: r.score };
-  if (!p.decision) payload.decision = adviceMap[r.cls]; // 仅首次自动填充，后续可手动改
+  // 以用户在弹窗中选择的结论为准，未选择时用评分建议
+  const chosen = (sel && sel.value) || adviceMap[r.cls];
+  const payload = { ...dims, decision_score: r.score, decision: chosen };
+
+  // 状态联动：决策为「投」时，若还停留在待评估，则推进为已报名；
+  // 决策为「观望」回到待评估；「不投」标记为不参与。
+  // 已有更靠后的进展（已投标/已开标/已定标）不倒退。
+  const targetStatus = DECISION_STATUS_MAP[chosen];
+  const advanced = ["已投标", "已开标", "已定标"];
+  if (targetStatus && !advanced.includes(p.status)) {
+    payload.status = targetStatus;
+  }
+
   const ok = await DB.update(decidingId, payload);
   if (ok) {
     closeModal("modal-decision");
-    toast("决策已保存：" + r.advice);
+    const st = payload.status ? `，状态更新为「${payload.status}」` : "";
+    toast(`决策已保存：${chosen}${st}`);
     if (!sb) await DB.load();
     renderAll();
   }
 }
 
-/* ---------------- 中标复盘 ---------------- */
+/* ---------------- 结果复盘 ---------------- */
 function renderReview() {
   const c = chart("review-chart-lose");
   const lmap = {};
   projects.filter(p => p.result === "未中标").forEach(p => { const k = p.lose_reason || "未填写"; lmap[k] = (lmap[k]||0)+1; });
   const ldata = Object.entries(lmap).sort((a,b)=>b[1]-a[1]);
+  const lostTotal = ldata.reduce((s, d) => s + d[1], 0);
   if (c) c.setOption({
-    tooltip: { trigger: "item", formatter: "{b}: {c} 项 ({d}%)" },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "item",
+      formatter: tipItem("项", lostTotal, "占未中标") }),
     legend: { type: "scroll", orient: "vertical", right: 0, top: "middle", textStyle: { fontSize: 11 } },
     series: [{ type: "pie", radius: ["40%", "66%"], center: ["38%", "50%"],
-      itemStyle: { borderColor: "#fff", borderWidth: 2 }, label: { show: false },
+      itemStyle: { borderColor: "#fff", borderWidth: 2 },
+      label: { show: true, formatter: p => `${pct(p.value, lostTotal)}`, fontSize: 11, color: "#4a6b59" },
+      labelLine: { length: 6, length2: 6 },
       data: ldata.map(([name,value])=>({name,value})) }]
   });
 
@@ -808,7 +1013,15 @@ function renderReview() {
   const wonAmt = projects.filter(p=>p.result==="中标").reduce((s,p)=>s+(Number(p.win_amount)||0),0);
   const lostAmt = projects.filter(p=>p.result==="未中标").reduce((s,p)=>s+(Number(p.budget)||0),0);
   if (c2) c2.setOption({
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+    tooltip: Object.assign({}, TIP_STYLE, { trigger: "axis", axisPointer: { type: "shadow" },
+      formatter: ps => {
+        const it = ps[0];
+        const amtSum = wonAmt + lostAmt;
+        const share = amtSum ? (it.value / amtSum * 100).toFixed(1).replace(/\.0$/, "") + "%" : "0%";
+        return `<div style="font-weight:700;margin-bottom:4px">${esc(it.name)}</div>
+          <div style="color:#4a6b59">金额：<b style="color:#143327">${fmtMoney(it.value)}</b></div>
+          <div style="color:#4a6b59">占合计：<b style="color:#0e9f6e">${share}</b></div>`;
+      } }),
     grid: { left: 60, right: 20, top: 20, bottom: 28 },
     xAxis: { type: "category", data: ["中标金额", "未中标项目预算"] },
     yAxis: { type: "value", axisLabel: { formatter: v => v >= 10000 ? (v/10000)+"亿" : v+"万" }, splitLine: { lineStyle: { color: "#eee" } } },
@@ -846,6 +1059,122 @@ function openReview(id) {
   setTimeout(() => { const el = document.querySelector('textarea[name="review_note"]'); if (el) el.focus(); }, 200);
 }
 
+/* ---------------- 资料中心 ---------------- */
+const revealedRes = new Set();   // 当前展开明文密码的资料 id
+
+function resFilters() {
+  const kw = (($("#f-res-keyword") || {}).value || "").trim().toLowerCase();
+  const cat = ($("#f-res-category") || {}).value || "";
+  return { kw, cat };
+}
+
+function renderResources() {
+  const { kw, cat } = resFilters();
+  const rows = resources.filter(r => {
+    if (cat && (r.category || "") !== cat) return false;
+    if (kw) {
+      const hay = [r.title, r.url, r.account, r.note, r.owner, r.category].join(" ").toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  const tbody = document.getElementById("res-tbody");
+  const empty = document.getElementById("res-empty");
+  const countEl = document.getElementById("res-count");
+  if (!rows.length) {
+    tbody.innerHTML = "";
+    empty.style.display = "block";
+    empty.textContent = resources.length ? "没有符合条件的资料" : "暂无资料，点击右上角「＋ 新增资料」开始录入";
+    if (countEl) countEl.textContent = resources.length ? `共 ${resources.length} 条` : "";
+    return;
+  }
+  empty.style.display = "none";
+  if (countEl) countEl.textContent = `共 ${rows.length} 条`;
+
+  tbody.innerHTML = rows.map(r => {
+    const url = (r.url || "").trim();
+    let urlCell = "—";
+    if (url) {
+      const safe = esc(url);
+      const href = /^https?:\/\//i.test(url) ? safe : ("https://" + safe);
+      const label = url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+      urlCell = `<a class="res-url" href="${href}" target="_blank" rel="noopener noreferrer" title="打开网址">${esc(label)} ↗</a>`;
+    }
+    const revealed = revealedRes.has(r.id);
+    const pwd = r.password ? esc(r.password) : "";
+    const pwdCell = pwd
+      ? `<span class="pwd-wrap">
+           <span class="pwd-text" data-pwd-id="${r.id}">${revealed ? pwd : "••••••••"}</span>
+           <button class="btn-link res-mini" data-act="res-pwd" data-id="${r.id}">${revealed ? "隐藏" : "显示"}</button>
+           <button class="btn-link res-mini" data-act="res-copy" data-id="${r.id}" data-field="password">复制</button>
+         </span>`
+      : "—";
+    const accCell = r.account
+      ? `<span class="pwd-wrap">
+           <span class="res-acc">${esc(r.account)}</span>
+           <button class="btn-link res-mini" data-act="res-copy" data-id="${r.id}" data-field="account">复制</button>
+         </span>`
+      : "—";
+    return `<tr>
+      <td class="td-name" title="${esc(r.title)}"><b class="res-title">${esc(r.title || "—")}</b></td>
+      <td>${r.category ? `<span class="tag tag-blue">${esc(r.category)}</span>` : "—"}</td>
+      <td>${urlCell}</td>
+      <td>${accCell}</td>
+      <td>${pwdCell}</td>
+      <td class="res-note" title="${esc(r.note || "")}">${r.note ? esc(r.note) : "—"}</td>
+      <td>${esc(r.owner || "—")}</td>
+      <td class="td-created">${r.created_at ? fmtDateTime(r.created_at) : "—"}</td>
+      <td class="td-actions">
+        <button class="btn-link" data-act="res-edit" data-id="${r.id}">编辑</button>
+        <button class="btn-link danger" data-act="res-del" data-id="${r.id}">删除</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function openResourceForm(item) {
+  editingResId = item ? item.id : null;
+  document.getElementById("res-form-title").textContent = item ? "编辑资料" : "新增资料";
+  const form = document.getElementById("resource-form");
+  form.reset();
+  const data = item || {};
+  Object.keys(data).forEach(k => {
+    const el = form.elements[k];
+    if (!el) return;
+    el.value = data[k] === null || data[k] === undefined ? "" : data[k];
+  });
+  openModal("modal-resource");
+}
+
+async function submitResourceForm() {
+  const form = document.getElementById("resource-form");
+  if (!form.reportValidity()) return;
+  const fd = new FormData(form);
+  const payload = {};
+  for (const [k, v] of fd.entries()) payload[k] = (v || "").trim();
+  if (!payload.title) { toast("请填写资料名称", true); return; }
+  if (!payload.category) payload.category = "其他资料";
+  const ok = editingResId ? await RES.update(editingResId, payload) : await RES.insert(payload);
+  if (ok) {
+    closeModal("modal-resource");
+    toast(editingResId ? "已更新" : "已新增");
+    await RES.load();
+    if (currentView !== "resources") switchView("resources"); else renderResources();
+  }
+}
+
+async function deleteResource(id) {
+  if (!confirm("确定删除这条资料？此操作不可恢复。")) return;
+  const ok = await RES.remove(id);
+  if (ok) {
+    toast("已删除");
+    revealedRes.delete(id);
+    await RES.load();
+    renderResources();
+  }
+}
+
 /* ---------------- 弹窗控制 ---------------- */
 function openModal(id) { document.getElementById(id).style.display = "flex"; }
 function closeModal(id) { document.getElementById(id).style.display = "none"; }
@@ -853,7 +1182,7 @@ function closeModal(id) { document.getElementById(id).style.display = "none"; }
 /* ---------------- 导出 CSV ---------------- */
 function exportCSV() {
   if (!projects.length) { toast("暂无数据可导出", true); return; }
-  const headers = ["项目名称","原文链接","招标编号","招标单位","代理机构","项目类型","地区","公告日期","预算(万)","保证金(万)","投标截止","开标时间","评标方式","招标内容","资质要求","业绩要求","要求双碳资质","技术要求","我方匹配度","投标决策","决策理由","决策评分","负责人","跟进状态","投标结果","我方报价(万)","中标金额(万)","中标方","竞争对手","未中标原因","未中标说明","复盘总结","备注","创建时间"];
+  const headers = ["项目名称","原文链接","招标编号","招标单位","代理机构","项目类型","地区","公告日期","预算(万)","保证金(万)","投标截止","开标时间","评标方式","招标内容","资质要求","业绩要求","要求双碳资质","技术要求","我方匹配度","投标决策","决策理由","决策评分","登记人","跟进状态","投标结果","我方报价(万)","中标金额(万)","中标方","竞争对手","未中标原因","未中标说明","复盘总结","备注","创建时间"];
   const keys = ["project_name","source_url","tender_no","tenderer","agency","category","region","publish_date","budget","deposit","deadline","open_time","evaluation_method","tender_content","qualification","performance_req","green_qualification","tech_req","our_match","decision","decision_reason","decision_score","owner","status","result","our_price","win_amount","winner","competitor","lose_reason","lose_detail","review_note","remarks","created_at"];
   const escCSV = v => { if (v === null || v === undefined) return ""; const s = String(v).replace(/"/g, '""'); return `"${s}"`; };
   const lines = [headers.map(escCSV).join(",")];
@@ -914,7 +1243,38 @@ function bindEvents() {
     else if (act === "del") deleteProject(id);
     else if (act === "decide") openDecision(id);
     else if (act === "review") openReview(id);
+    else if (act === "res-edit") openResourceForm(resources.find(r => r.id === id));
+    else if (act === "res-del") deleteResource(id);
+    else if (act === "res-pwd") {
+      if (revealedRes.has(id)) revealedRes.delete(id); else revealedRes.add(id);
+      renderResources();
+    }
+    else if (act === "res-copy") {
+      const r = resources.find(x => x.id === id);
+      if (!r) return;
+      const field = btn.dataset.field || "password";
+      const val = field === "password" ? r.password : r.account;
+      if (!val) return;
+      copyText(val, field === "password" ? "密码已复制" : "账号已复制");
+    }
   });
+  // 资料中心
+  const resKw = document.getElementById("f-res-keyword");
+  const resCat = document.getElementById("f-res-category");
+  if (resKw) resKw.addEventListener("input", renderResources);
+  if (resCat) resCat.addEventListener("change", renderResources);
+  const btnResReset = document.getElementById("btn-res-reset");
+  if (btnResReset) btnResReset.addEventListener("click", () => {
+    if (resKw) resKw.value = "";
+    if (resCat) resCat.value = "";
+    renderResources();
+  });
+  const btnAddRes = document.getElementById("btn-add-res");
+  if (btnAddRes) btnAddRes.addEventListener("click", () => openResourceForm(null));
+  const btnResSave = document.getElementById("btn-res-save");
+  if (btnResSave) btnResSave.addEventListener("click", submitResourceForm);
+  const resForm = document.getElementById("resource-form");
+  if (resForm) resForm.addEventListener("submit", e => { e.preventDefault(); submitResourceForm(); });
   // 详情操作
   document.getElementById("btn-detail-edit").addEventListener("click", () => { closeModal("modal-detail"); openForm(projects.find(p => p.id === detailId)); });
   document.getElementById("btn-detail-delete").addEventListener("click", () => { closeModal("modal-detail"); deleteProject(detailId); });
@@ -1038,8 +1398,10 @@ async function init() {
   fillSelectOptions();
   bindEvents();
   await DB.init();
+  await RES.load();
   // 演示数据（仅本地模式且无数据时，方便首次打开即有内容可看）
   if (!sb && projects.length === 0) seedDemo();
+  if (!sb && resources.length === 0) seedDemoResources();
   switchView("dashboard");
   hideBoot();
   // 处理 URL hash
@@ -1071,6 +1433,17 @@ function seedDemo() {
     mk(6, { project_name: "碳资产管理及碳交易咨询服务", tender_no: "TZ-2026-0041", tenderer: "XX能源集团", agency: "XX国际招标", category: "碳资产管理/碳交易", region: "北京", budget: 800, deadline: new Date(base+25*86400000).toISOString(), open_time: new Date(base+26*86400000).toISOString(), evaluation_method: "综合评分法", green_qualification: true, our_match: 50, decision: null, owner: "王五", status: "待评估", result: null }),
   ];
   localStorage.setItem(LS_KEY, JSON.stringify(projects));
+}
+
+function seedDemoResources() {
+  const base = Date.now();
+  const mk = (i, o) => ({ id: "res-demo-" + i, created_at: new Date(base - i * 6 * 3600000).toISOString(), updated_at: new Date(base - i * 6 * 3600000).toISOString(), ...o });
+  resources = [
+    mk(1, { title: "中国政府采购网", category: "招投标平台", url: "https://www.ccgp.gov.cn/", account: "", password: "", note: "财政部指定政府采购信息发布平台，可检索全国政府采购公告（示例资料）", owner: "张三" }),
+    mk(2, { title: "全国公共资源交易平台", category: "招投标平台", url: "https://www.ggzy.gov.cn/", account: "", password: "", note: "汇聚各省市公共资源交易信息，按地区筛选招标公告（示例资料）", owner: "张三" }),
+    mk(3, { title: "某省公共资源交易中心（示例账号）", category: "招投标平台", url: "https://www.example.gov.cn/", account: "tilva_bid01", password: "Tilva@2026", note: "用于某省平台投标报名，密码每 90 天更换一次（示例，请替换为真实信息）", owner: "李四" }),
+  ];
+  localStorage.setItem(LS_RES_KEY, JSON.stringify(resources));
 }
 
 init().catch(e => {
