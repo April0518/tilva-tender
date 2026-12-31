@@ -121,6 +121,7 @@ textarea { resize: vertical; }
 .card-head h3 { font-size: 15px; font-weight: 700; }
 .hint { font-size: 12px; color: var(--text-3); }
 .chart { width: 100%; height: 300px; }
+.chart-sm { height: 280px; }
 
 /* ===== 网格 ===== */
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
@@ -175,6 +176,32 @@ textarea { resize: vertical; }
 .filter-bar select { min-width: 120px; }
 .filter-count { font-size: 12px; color: var(--text-3); margin-left: auto; }
 
+/* ===== 资料中心 ===== */
+.res-notice {
+  padding: 12px 16px; margin-bottom: 14px; border-radius: 10px;
+  background: var(--amber-soft); color: #92400e; font-size: 13px; line-height: 1.7;
+  border: 1px solid #f6dfbb;
+}
+.res-notice code {
+  background: #fff; padding: 1px 6px; border-radius: 4px; font-size: 12px; color: var(--primary-dark);
+}
+.res-title { font-weight: 600; }
+#res-table th, #res-table td { padding: 9px 9px; }
+#res-table td:first-child { max-width: 190px; }
+.res-url {
+  color: var(--primary-dark); font-size: 12px; text-decoration: none;
+  display: inline-block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom;
+}
+.res-url:hover { text-decoration: underline; }
+.res-acc { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+.res-note { color: var(--text-2); font-size: 12.5px; white-space: normal; max-width: 200px; min-width: 120px; line-height: 1.5; }
+.pwd-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.pwd-text { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; letter-spacing: .5px; }
+.res-mini { padding: 0 2px; font-size: 12px; }
+.res-foot-hint {
+  margin-top: 12px; font-size: 12px; color: var(--text-3); line-height: 1.7;
+}
+
 /* ===== 弹窗 ===== */
 .modal-mask {
   position: fixed; inset: 0; background: rgba(15,30,24,.45);
@@ -218,6 +245,9 @@ textarea { resize: vertical; }
 .decision-result-box { border-radius: 10px; padding: 16px; text-align: center; }
 .decision-result-box .big-score { font-size: 34px; font-weight: 800; }
 .decision-result-box .advice { font-size: 16px; font-weight: 700; margin-top: 4px; }
+.decision-conclusion { margin-top: 16px; padding: 14px 16px; background: var(--gray-soft); border-radius: 10px; border: 1px solid var(--border); }
+.decision-conclusion select { width: 100%; margin-top: 2px; }
+.decision-conclusion .hint { margin-top: 7px; line-height: 1.6; }
 .decision-list { display: flex; flex-direction: column; gap: 10px; }
 .decision-item {
   display: flex; align-items: center; gap: 14px; padding: 14px 16px;
